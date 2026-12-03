@@ -32,6 +32,13 @@ LBFGS_KWARGS = {
     "tolerance_change": 0,
 }
 
+# Encoder features for evaluation, shared with transfer_knn.py.
+FEATURES_HELP = (
+    "concat: the normalized CLS tokens of the last two blocks, concatenated "
+    "(LeJEPA's linear-probe features); last: the final CLS token alone, the "
+    "encoder output used during pretraining."
+)
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Linear Eval")
@@ -59,6 +66,13 @@ def parse_args() -> argparse.Namespace:
         choices=["micro", "macro"],
         help="Top-1 accuracy used on the validation split to choose the L2 "
         "weight: micro (top-1) or macro (mean per-class).",
+    )
+    parser.add_argument(
+        "--features",
+        type=str,
+        default="concat",
+        choices=["concat", "last"],
+        help=FEATURES_HELP,
     )
     parser.add_argument("--bs", type=int, default=128)
     parser.add_argument("--workers", type=int, default=4)
@@ -101,8 +115,8 @@ def main():
     ]
 
     # Load the frozen encoder and cache its features on the GPU.
-    encoder = load_pretrained_encoder(
-        args.pretrained_encoder, args.vision_model
+    encoder = load_encoder(
+        args.pretrained_encoder, args.vision_model, args.features
     ).to(fabric.device)
     (train_x, train_y), (val_x, val_y), (test_x, test_y) = [
         extract_features(encoder, loader, fabric, split)
@@ -240,11 +254,11 @@ class ViTLastTwoCLS(nn.Module):
         return torch.cat([prefix[:, 0] for _, prefix in layers], dim=-1)
 
 
-def load_pretrained_encoder(checkpoint_path, vision_model):
+def load_vit(checkpoint_path, vision_model):
     """Load and freeze the pretrained ViT encoder.
 
-    It returns the concatenated CLS tokens of the last two blocks (see
-    ``ViTLastTwoCLS``).
+    It returns the final-norm CLS token, the encoder output used during
+    pretraining.
     """
     if "vit" not in vision_model:
         raise ValueError(
@@ -264,15 +278,38 @@ def load_pretrained_encoder(checkpoint_path, vision_model):
     )
     encoder.load_state_dict(checkpoint["encoder"], strict=True)
     assert encoder.has_class_token, "ViT probing needs a CLS token."
-    encoder = ViTLastTwoCLS(encoder)
+    encoder.requires_grad_(False)
+    encoder.eval()
+    return encoder
+
+
+def load_encoder(checkpoint_path, vision_model, features="concat"):
+    """Load and freeze the pretrained ViT as a feature extractor.
+
+    ``features="concat"`` returns the concatenated CLS tokens of the last
+    two blocks (see ``ViTLastTwoCLS``); ``features="last"`` returns the
+    final CLS token alone.
+    """
+    encoder = load_vit(checkpoint_path, vision_model)
+    if features == "concat":
+        encoder = ViTLastTwoCLS(encoder)
+    elif features != "last":
+        raise ValueError(f"Unknown features {features!r}.")
     encoder.requires_grad_(False)
     encoder.eval()
     return encoder
 
 
 @torch.no_grad()
-def extract_features(encoder, loader, fabric, split):
-    """Return float32 features and labels for one split on the GPU."""
+def extract_features(encoder, loader, fabric, split, crops="flatten"):
+    """Return float32 features and labels for one split on the GPU.
+
+    CUB supplies several crops of each training and validation image. With
+    ``crops="flatten"`` each crop becomes its own sample; with
+    ``crops="mean"`` the features of an image's crops are averaged.
+    """
+    if crops not in ("flatten", "mean"):
+        raise ValueError(f"Unknown crops mode {crops!r}.")
     encoder.eval()
     feature_batches = []
     label_batches = []
@@ -280,19 +317,23 @@ def extract_features(encoder, loader, fabric, split):
     for images, labels in tqdm(
         loader, desc=f"Extracting {split}", leave=False
     ):
-        # CUB supplies multiple crops for each training/validation image.
+        num_crops = 1
         if images.ndim == 5:
             num_crops = images.shape[1]
             images = images.flatten(0, 1)
-            labels = labels.repeat_interleave(num_crops)
 
         # Keep the encoder batch size bounded when using multiple crops.
-        for image_batch in images.split(loader.batch_size):
-            image_batch = image_batch.to(
-                fabric.device, non_blocking=True
-            )
-            feature_batches.append(encoder(image_batch).float().cpu())
+        features = torch.cat([
+            encoder(batch.to(fabric.device, non_blocking=True)).float().cpu()
+            for batch in images.split(loader.batch_size)
+        ])
+        if num_crops > 1 and crops == "mean":
+            features = features.view(-1, num_crops, features.shape[-1])
+            features = features.mean(dim=1)
+        elif num_crops > 1:
+            labels = labels.repeat_interleave(num_crops)
 
+        feature_batches.append(features)
         label_batches.append(labels.cpu())
 
     features = torch.cat(feature_batches).to(fabric.device)

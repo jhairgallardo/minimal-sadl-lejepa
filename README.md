@@ -6,10 +6,10 @@ SADL addresses a failure that the LeJEPA loss cannot see. A component shared by 
 
 **Results at a glance** (one seed per method):
 
-- **Image case** (ImageNet-100, [Section 3](#3-image-case-imagenet-100)): SADL learns faster early, leading the online probe by 3–4 points over the first 50 epochs, and ends about tied with LeJEPA (online probe 76.56 vs 76.88; transfer average 59.11 vs 59.33).
-- **Video case** (consecutive frames of one Walking Tours video, [Section 4](#4-video-case-walking-tours-venice)): without SADL, a shared component takes over the encoder output, reaching 91% of its energy early on and 45% at the end. SADL brings it down to 12% at the end, doubles the effective rank and transfers slightly better (average 35.83 vs 35.39).
+- **Image case** (ImageNet-100, [Section 3](#3-image-case-imagenet-100)): SADL learns faster early, leading the online probe by 3–4 points over the first 50 epochs, and ends about tied with LeJEPA on linear probes (online probe 76.56 vs 76.88; linear transfer average 59.11 vs 59.33). With kNN, SADL is ahead on all 12 transfer datasets, by 2.2 points on average ([Section 5](#5-what-the-linear-probe-hides)).
+- **Video case** (consecutive frames of one Walking Tours video, [Section 4](#4-video-case-walking-tours-venice)): without SADL, a shared component takes over the encoder output, reaching 91% of its energy early on and 45% at the end. SADL brings it down to 12% and doubles the effective rank. On transfer, it is slightly better with a linear probe (35.83 vs 35.39 on average) and ahead on all 12 datasets with kNN, by 2.6 points on average (4.8 when using only the final CLS token).
 
-Both cases are evaluated with linear probes on 12 transfer datasets, and the image case also on ImageNet-100. The LeJEPA baseline follows [lejepa-imagenet100](https://github.com/jhairgallardo/lejepa-imagenet100). Official implementations: [galilai-group/lejepa](https://github.com/galilai-group/lejepa) and [zju3dv/SADL](https://github.com/zju3dv/SADL). License: CC BY-NC 4.0 ([LICENSE](LICENSE)).
+Both cases are evaluated on 12 transfer datasets with linear probes and kNN, and the image case also on ImageNet-100. The LeJEPA baseline follows [lejepa-imagenet100](https://github.com/jhairgallardo/lejepa-imagenet100). Official implementations: [galilai-group/lejepa](https://github.com/galilai-group/lejepa) and [zju3dv/SADL](https://github.com/zju3dv/SADL). License: CC BY-NC 4.0 ([LICENSE](LICENSE)).
 
 ## 1. SADL in this repo
 
@@ -65,7 +65,7 @@ where $L_{\text{pred}}$ is the prediction loss (the mean squared distance of eac
 
 With 2 views per image, the excitation terms use each image's mean over its views, and the transmission uses every view. The diagnostics logged under `train/sadl/` come from the same function.
 
-`sadl.py` is 163 lines, including docstrings and diagnostics, with no learned parameters and no options beyond the paper's constants. In the official code, SADL is one of 15 modes of a general capacity-matching loss (`CanonicalCapacityMatching` in `regularizers.py`, about 770 lines with its helpers); we keep only the paper's mode. What this leaves out is listed in [Section 7](#7-differences-from-the-papers).
+`sadl.py` is 163 lines, including docstrings and diagnostics, with no learned parameters and no options beyond the paper's constants. In the official code, SADL is one of 15 modes of a general capacity-matching loss (`CanonicalCapacityMatching` in `regularizers.py`, about 770 lines with its helpers); we keep only the paper's mode. What this leaves out is listed in [Section 8](#8-differences-from-the-papers).
 
 ## 2. Setup
 
@@ -126,7 +126,7 @@ The two methods end within 0.3 points: on ImageNet-100, whose batches are divers
 | LeJEPA | **84.83** | 63.42 | **58.06** | 66.03 | 84.85 | **79.02** | 30.42 | 35.26 | **63.78** | **46.08** | **60.52** | 39.69 | **59.33** |
 | LeJEPA + SADL | 84.47 | **64.30** | 57.42 | **66.38** | **85.36** | 77.39 | **31.66** | **36.21** | 62.02 | 45.67 | 58.28 | **40.19** | 59.11 |
 
-SADL is 0.22 points lower on average: better on 6 datasets and worse on the other 6, most of all on MIT67 (−2.24). With one seed per method, this is a tie.
+SADL is 0.22 points lower on average: better on 6 datasets and worse on the other 6, most of all on MIT67 (−2.24). With one seed per method, this is a tie. With kNN, however, SADL is ahead on every dataset ([Section 5](#5-what-the-linear-probe-hides)).
 
 ## 4. Video case (Walking Tours, Venice)
 
@@ -168,7 +168,7 @@ Outputs go to `results/LeJEPA_venicestep4720ptemporal_vit_small_patch16_224_V2[_
 
 ### 4.2 Results
 
-**Training curves.** As in [Section 3.1](#31-results). The frames have no labels, so there is no online-probe curve.
+**Training curves.** Made as in [Section 3.1](#31-results). The frames have no labels, so there is no online-probe curve.
 
 ![Encoder statistics](figures/venicestep4720ptemporal_encoder.png)
 
@@ -190,19 +190,58 @@ The prediction and SIGReg losses are nearly identical. Without SADL, $S$ climbs 
 | LeJEPA | 68.08 | 43.90 | 29.05 | 30.69 | 54.50 | 47.85 | 10.53 | **21.47** | **39.31** | 25.93 | **39.18** | 14.16 | 35.39 |
 | LeJEPA + SADL | **68.47** | **44.31** | **29.49** | **31.57** | **55.73** | **50.34** | **11.01** | 21.11 | 38.67 | **26.08** | 36.42 | **16.72** | **35.83** |
 
-Features from a single video are much weaker than from ImageNet-100 (an average of 35.39 vs 59.33 for LeJEPA). SADL is 0.44 points higher on average and better on 9 of the 12 datasets, most of all on CUB-200 (+2.56) and Caltech101 (+2.49); as in the image case, it is lower on MIT67 and DTD. This gain is larger than in the image case (−0.22), as expected if SADL matters more when batches are less diverse, but it is small next to the difference in the encoder statistics. With one seed per method, it may be within seed-to-seed variation.
+Features from a single video are much weaker than from ImageNet-100 (an average of 35.39 vs 59.33 for LeJEPA). SADL is 0.44 points higher on average and better on 9 of the 12 datasets, most of all on CUB-200 (+2.56) and Caltech101 (+2.49); as in the image case, it is lower on MIT67 and DTD. This gain is larger than in the image case (−0.22), as expected if SADL matters more when batches are less diverse, but it is small next to the difference in the encoder statistics. With one seed per method, it may be within seed-to-seed variation. With kNN, the gain is clear ([Section 5](#5-what-the-linear-probe-hides)).
 
-## 5. Linear evaluation details
+## 5. What the linear probe hides
 
-The features are the concatenated CLS tokens of the frozen encoder's last two blocks, as in LeJEPA, extracted once from $224\times224$ center crops. A logistic-regression classifier is fit on them with L-BFGS, with its L2 penalty chosen on a validation split; it is then refit on the training and validation data and evaluated once on the test set. This is the protocol of [Kornblith et al. (2019)](https://arxiv.org/abs/1805.08974), as used by [AugSelf](https://arxiv.org/abs/2111.09613) and [CASSLE](https://arxiv.org/abs/2306.06082); as in CASSLE, CUB-200 uses ten crops per training and validation image.
+The linear probe shows almost no difference between LeJEPA and LeJEPA + SADL, even though SADL clearly changes the encoder (Sections [3.1](#31-results) and [4.2](#42-results)). A likely reason is that a linear probe learns a weight for each feature dimension, which lets it compensate for a poorly shaped feature space. A k-nearest-neighbor (kNN) classifier cannot do this, because it compares raw cosine similarities. The table below gives SADL's average gain over LeJEPA on the 12 transfer datasets, with the number of datasets where SADL is better in parentheses (one seed per method):
 
-Set `pretraining_data` (`im100` or `venicestep4720ptemporal`), `pretrain_sadl_coef` (both must match the pretraining run) and `datasets_folder` in the script, then run:
+| Evaluation | Features | Image case | Video case |
+| --- | --- | --- | --- |
+| Linear (L-BFGS) | concatenated | −0.22 (6/12) | +0.44 (9/12) |
+| Linear (L-BFGS) | final CLS | −0.58 (3/12) | +0.94 (10/12) |
+| kNN | concatenated | **+2.24 (12/12)** | **+2.59 (12/12)** |
+| kNN | final CLS | **+2.83 (12/12)** | **+4.81 (12/12)** |
+
+Using the same features as the linear probe, kNN puts SADL ahead on every transfer dataset in both cases. The gain is larger on video, and larger still when only the final CLS token is used, which is the layer SADL acts on. This suggests that LeJEPA's collapse is concentrated in its final layer: on video, adding the second-to-last block raises LeJEPA's average kNN accuracy from 25.26 to 28.14, but SADL's only from 30.07 to 30.73. On ImageNet-100 itself, the two image-case encoders are about tied with kNN (72.10 with SADL, 71.76 without).
+
+<details>
+<summary>kNN transfer results per dataset (concatenated features)</summary>
+
+**Image case** (pretrained on ImageNet-100)
+
+| Method | CIFAR-10 | CIFAR-100 | Food-101 | Pets\* | Flowers102\* | Caltech101\* | Cars | Aircraft\* | DTD | SUN397 | MIT67 | CUB-200 | **Average** |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| LeJEPA | 77.17 | 53.30 | 38.64 | 49.45 | 67.06 | 66.09 | 13.79 | 19.10 | 56.91 | 33.49 | 44.33 | 17.01 | 44.70 |
+| LeJEPA + SADL | **77.62** | **54.05** | **40.97** | **52.19** | **71.10** | **68.19** | **14.36** | **19.64** | **57.71** | **36.67** | **51.04** | **19.71** | **46.94** |
+
+**Video case** (pretrained on Venice)
+
+| Method | CIFAR-10 | CIFAR-100 | Food-101 | Pets\* | Flowers102\* | Caltech101\* | Cars | Aircraft\* | DTD | SUN397 | MIT67 | CUB-200 | **Average** |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| LeJEPA | 64.43 | 36.28 | 18.69 | 23.39 | 41.09 | 36.92 | 9.90 | 14.63 | 33.72 | 19.38 | 30.37 | 8.88 | 28.14 |
+| LeJEPA + SADL | **67.48** | **39.98** | **20.34** | **25.57** | **45.80** | **39.94** | **11.81** | **16.95** | **35.85** | **21.11** | **32.54** | **11.35** | **30.73** |
+
+\* Mean per-class accuracy. All other datasets report top-1 accuracy.
+
+</details>
+
+## 6. Evaluation details
+
+**Linear probe.** The features are the concatenated CLS tokens of the frozen encoder's last two blocks, as in LeJEPA, extracted once from $224\times224$ center crops. A logistic-regression classifier is fit on them with L-BFGS, with its L2 penalty chosen on a validation split; it is then refit on the training and validation data and evaluated once on the test set. This is the protocol of [Kornblith et al. (2019)](https://arxiv.org/abs/1805.08974), as used by [AugSelf](https://arxiv.org/abs/2111.09613) and [CASSLE](https://arxiv.org/abs/2306.06082); as in CASSLE, CUB-200 uses ten crops per training and validation image.
+
+**kNN.** We use a weighted kNN classifier on the same features, as in [DINO](https://arxiv.org/abs/2104.14294): the $k$ training features most similar to a test feature (by cosine similarity) vote for their labels, each with weight $\exp(\text{similarity}/T)$. $k \in \{1, 3, 5, 10, 20, 50, 100, 200\}$ and $T \in \{0.02, 0.07, 0.2\}$ are chosen on the validation split; the test split is then evaluated once, with the training and validation splits together as the pool of neighbors. For CUB-200, the ten crops of each image are averaged into one feature.
+
+Both evaluations use the concatenated features by default. To use only the final CLS token, set `features=last` in the scripts; the results then go to `results/linear_last/` and `results/knn_last/`.
+
+Set `pretraining_data` (`im100` or `venicestep4720ptemporal`), `pretrain_sadl_coef` (both must match the pretraining run) and `datasets_folder` in the scripts, then run:
 
 ```bash
 bash scripts/run_linear.sh
+bash scripts/run_knn.sh
 ```
 
-It evaluates `model_epoch_399.pth` on ImageNet-100 and the 12 transfer datasets; each accuracy is the `Report:` line of `results/linear/<run>/<dataset>/<dataset>_lbfgs/log.log`. The datasets must be on disk, one folder each under `datasets_folder`; the fixed splits are in `splits/`.
+Both evaluate `model_epoch_399.pth` on ImageNet-100 and the 12 transfer datasets. Each accuracy is in the `Report:` line of `results/linear/<run>/<dataset>/<dataset>_lbfgs/log.log` or `results/knn/<run>/<dataset>/<dataset>_knn/log.log`. The datasets must be on disk, one folder each under `datasets_folder`; the fixed splits are in `splits/`.
 
 <details>
 <summary>Transfer datasets: folders and sources</summary>
@@ -232,11 +271,11 @@ python -c "from torchvision.datasets import Food101; Food101('/path/to/datasets/
 
 </details>
 
-## 6. Repository layout
+## 7. Repository layout
 
-The entry points are `pretrain.py` (ImageNet-100, with an online probe), `pretrain_video.py` (video frames), `transfer_linear.py` (linear evaluation) and `video2frames.py` (frame extraction), each run by a script in `scripts/`. The model is in `jepa_models.py`, `sigreg.py` and `sadl.py`, data loading in `datasets_utils.py` and `datasets_video_utils.py`, and the fixed splits in `splits/`.
+The entry points, each run by a script in `scripts/`, are `pretrain.py` (ImageNet-100, with an online probe), `pretrain_video.py` (video frames), `video2frames.py` (frame extraction), `transfer_linear.py` (linear evaluation) and `transfer_knn.py` (kNN evaluation). The model is in `jepa_models.py`, `sigreg.py` and `sadl.py`, data loading in `datasets_utils.py` and `datasets_video_utils.py`, and the fixed splits in `splits/`.
 
-## 7. Differences from the papers
+## 8. Differences from the papers
 
 <details>
 <summary>LeJEPA, SADL and the Walking Tours protocol</summary>
@@ -258,14 +297,14 @@ The entry points are `pretrain.py` (ImageNet-100, with an online probe), `pretra
 
 **Walking Tours protocol**
 
-- **DoRA.** DoRA trains on 8-frame clips decoded during training and tracks objects across them, and evaluates on ImageNet-1k. We train LeJEPA on single pre-extracted frames with the ImageNet-100 augmentations and evaluate with linear probes.
+- **DoRA.** DoRA trains on 8-frame clips decoded during training and tracks objects across them, and evaluates on ImageNet-1k. We train LeJEPA on single pre-extracted frames with the ImageNet-100 augmentations and evaluate with linear probes and kNN.
 - **I Have a Stream.** We follow its frame rate and its batches of consecutive frames, but start each 512-frame window at a random frame instead of sliding through the video in order (with windows of 2048 frames, 75% of them dropped). It mainly evaluates by fine-tuning, and its WT++ dataset is not released.
 
 </details>
 
-## 8. Acknowledgments and citation
+## 9. Acknowledgments and citation
 
-The LeJEPA loss, projector, online probe and SIGReg are adapted, with changes, from the minimal example of the official [LeJEPA implementation](https://github.com/galilai-group/lejepa) (CC BY-NC 4.0); the distributed SIGReg was inspired by [LeVLJEPA](https://github.com/MLO-lab/LeVLJEPA). SADL is reimplemented from the [SADL paper](https://arxiv.org/abs/2611.21596); its [official implementation](https://github.com/zju3dv/SADL) is MIT-licensed. The linear-evaluation protocol and transfer splits follow [AugSelf](https://arxiv.org/abs/2111.09613) and [CASSLE](https://arxiv.org/abs/2306.06082), which build on [Kornblith et al. (2019)](https://arxiv.org/abs/1805.08974). The Venice video comes from the Walking Tours dataset of [DoRA](https://arxiv.org/abs/2310.08584), and the frame rate and temporal batches follow [I Have a Stream](https://arxiv.org/abs/2609.40333).
+The LeJEPA loss, projector, online probe and SIGReg are adapted, with changes, from the minimal example of the official [LeJEPA implementation](https://github.com/galilai-group/lejepa) (CC BY-NC 4.0); the distributed SIGReg was inspired by [LeVLJEPA](https://github.com/MLO-lab/LeVLJEPA). SADL is reimplemented from the [SADL paper](https://arxiv.org/abs/2611.21596); its [official implementation](https://github.com/zju3dv/SADL) is MIT-licensed. The linear-evaluation protocol and transfer splits follow [AugSelf](https://arxiv.org/abs/2111.09613) and [CASSLE](https://arxiv.org/abs/2306.06082), which build on [Kornblith et al. (2019)](https://arxiv.org/abs/1805.08974), and the kNN evaluation follows [DINO](https://arxiv.org/abs/2104.14294). The Venice video comes from the Walking Tours dataset of [DoRA](https://arxiv.org/abs/2310.08584), and the frame rate and temporal batches follow [I Have a Stream](https://arxiv.org/abs/2609.40333).
 
 If you use this code, please cite LeJEPA and SADL:
 
@@ -290,6 +329,6 @@ If you use this code, please cite LeJEPA and SADL:
 }
 ```
 
-## 9. AI assistance disclosure
+## 10. AI assistance disclosure
 
 Parts of the code and this README were written with the help of Claude (Anthropic). All experiments were run by the author, and every reported number comes from those runs' logs.

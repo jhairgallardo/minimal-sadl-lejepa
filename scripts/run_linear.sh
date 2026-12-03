@@ -23,12 +23,20 @@ if awk "BEGIN {exit !(${pretrain_sadl_coef} > 0)}"; then
 fi
 pretrained_encoder=results/${pretrain_expt}/model_epoch_399.pth
 
+# Features: concat (the last two blocks' CLS tokens) or last (the final CLS
+# token). Results with last go to results/linear_last instead of results/linear.
+features=concat # [concat, last]
+results_root=results/linear
+if [ "${features}" != concat ]; then
+    results_root=${results_root}_${features}
+fi
+
 # Feature extraction
 bs=128
 workers=6
 
 # Data
-datasets_folder=/path/to/datasets # one folder per dataset (README, Section 5)
+datasets_folder=/path/to/datasets # one folder per dataset (README, Section 6)
 
 # One dataset per line: data_tag data_path metric.
 # Comment out a line to skip that dataset.
@@ -60,7 +68,8 @@ for entry in "${datasets[@]}"; do
         --metric "${metric}" \
         --pretrained_encoder "${pretrained_encoder}" \
         --vision_model "${vision_model}" \
+        --features "${features}" \
         --bs "${bs}" \
         --workers "${workers}" \
-        --save_dir "results/linear/${pretrain_expt}/${data_tag}/${data_tag}_lbfgs"
+        --save_dir "${results_root}/${pretrain_expt}/${data_tag}/${data_tag}_lbfgs"
 done
